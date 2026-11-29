@@ -1,15 +1,15 @@
 namespace MatchZy
 {
-    // Which in-game team (CT or TERRORIST) holds each MatchZy team's map score. This file must not depend on CounterStrikeSharp
-    // so that it can be unit tested (see tests/).
+    // Which in-game side (CT or TERRORIST) the game still has each MatchZy team on. This file must not depend on
+    // CounterStrikeSharp so that it can be unit tested (see tests/).
     public static class ScoreLogic
     {
-        // MatchZy moves the teams to their new sides at the end of the last round of a half, but the game moves the scores
-        // only when the next round starts. Until then (round end and halftime) each score is still on the team's old side.
-        public static (string team1Side, string team2Side) ScoreSides(string team1Side, string team2Side, bool sidesSwappedBeforeGame, bool roundWon, bool halftime)
+        // At the end of the last round of a half MatchZy updates its side mapping (teamSides), but the game moves the
+        // players and the team scores to the new sides only when the next round starts. Until then both are still on each
+        // team's old side.
+        public static (string team1Side, string team2Side) GameSides(string team1Side, string team2Side, bool sidesSwappedBeforeGame)
         {
-            if (sidesSwappedBeforeGame && (roundWon || halftime)) return (team2Side, team1Side);
-            return (team1Side, team2Side);
+            return sidesSwappedBeforeGame ? (team2Side, team1Side) : (team1Side, team2Side);
         }
     }
 }

@@ -1,6 +1,6 @@
 # MatchZy Changelog
 
-- Fixed the map scores of the two teams being swapped during the halftime (#446). At the end of the last round of a half MatchZy moves the teams to their new sides, but the game moves the scores only when the next round starts, so until then `get5_status`, round backups and events gave each team the other team's score.
+- Fixed `get5_status` reporting the two teams' `current_map_score`, `side` and `connected_clients` swapped during the halftime (#446). At the end of the last round of a half MatchZy updates its side mapping, but the game moves the players and the scores only when the next round starts. The same wrong scores went into `map_result` and the map's database row when a map was ended during the halftime (`get5_endmatch` / `.forceend`) or ended on a round that swaps sides.
 
 # 0.9.3
 

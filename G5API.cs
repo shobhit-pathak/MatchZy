@@ -143,7 +143,9 @@ namespace MatchZy
         // Per team, as Get5 reports it: side "ct" / "t", whether that team is ready, and how many of its players are connected.
         private Get5StatusTeam GetGet5StatusTeam(Team team, int mapScore)
         {
-            int side = teamSides[team] == "CT" ? (int)CsTeam.CounterTerrorist : (int)CsTeam.Terrorist;
+            // The side the players are on in the game: during the halftime that is still the old one.
+            var (team1Side, team2Side) = GetGameSides();
+            int side = (team == matchzyTeam1 ? team1Side : team2Side) == "CT" ? (int)CsTeam.CounterTerrorist : (int)CsTeam.Terrorist;
             // Players only, as Get5 counts them (coaches are on the side too).
             int connectedPlayers = playerData.Values.Count(p => p.IsValid && !p.IsBot && p.TeamNum == side && !team.coach.Contains(p));
             return new Get5StatusTeam

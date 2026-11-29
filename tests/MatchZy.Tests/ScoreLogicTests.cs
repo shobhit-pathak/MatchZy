@@ -4,25 +4,18 @@ namespace MatchZy.Tests;
 
 public class ScoreLogicTests
 {
-    // team1 played the first half as T and has already been moved to CT for the second half.
-    private static (string, string) Sides(bool swapped, bool roundWon, bool halftime) =>
-        ScoreLogic.ScoreSides("CT", "TERRORIST", swapped, roundWon, halftime);
+    // team1 played the first half as T; teamSides already has it on CT for the second half.
+    [Fact]
+    public void SwapPending_GameStillHasTheOldSides() =>
+        Assert.Equal(("TERRORIST", "CT"), ScoreLogic.GameSides("CT", "TERRORIST", sidesSwappedBeforeGame: true));
 
     [Fact]
-    public void RoundEndAfterSwap_ReadsOldSides() => Assert.Equal(("TERRORIST", "CT"), Sides(true, true, false));
-
-    [Fact]
-    public void HalftimeAfterSwap_ReadsOldSides() => Assert.Equal(("TERRORIST", "CT"), Sides(true, false, true));
-
-    [Fact]
-    public void NextRoundStarted_ReadsNewSides() => Assert.Equal(("CT", "TERRORIST"), Sides(false, false, false));
+    public void NextRoundStarted_GameHasTheNewSides() =>
+        Assert.Equal(("CT", "TERRORIST"), ScoreLogic.GameSides("CT", "TERRORIST", sidesSwappedBeforeGame: false));
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public void NoSwapPending_ReadsCurrentSides(bool roundWon, bool halftime) => Assert.Equal(("CT", "TERRORIST"), Sides(false, roundWon, halftime));
-
-    [Fact]
-    public void SwapPendingButRoundRunning_ReadsCurrentSides() => Assert.Equal(("CT", "TERRORIST"), Sides(true, false, false));
+    [InlineData("CT", "TERRORIST")]
+    [InlineData("TERRORIST", "CT")]
+    public void NoSwapPending_SidesAreUnchanged(string team1Side, string team2Side) =>
+        Assert.Equal((team1Side, team2Side), ScoreLogic.GameSides(team1Side, team2Side, sidesSwappedBeforeGame: false));
 }
