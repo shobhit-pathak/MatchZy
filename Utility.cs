@@ -451,6 +451,7 @@ namespace MatchZy
                 StopPauseTracking(false);
                 seriesEnded = false;
                 currentMapFinished = false;
+                sidesSwappedBeforeGame = false;
                 // We stop demo recording if a live match was restarted
                 if (matchStarted && isDemoRecording)
                 {
@@ -1086,18 +1087,29 @@ namespace MatchZy
             database.WritePlayerStatsToCsv(statsPath, matchId, mapNumber);
         }
 
+        // Set when teamSides is swapped at the end of the last round of a half, cleared when the next round starts. The game
+        // moves the players and the team scores only then, so in between they are still on each team's old side.
+        private bool sidesSwappedBeforeGame = false;
+
+        // The sides the game has the two teams on right now (teamSides, or the old sides while a swap is pending).
+        private (string team1Side, string team2Side) GetGameSides()
+        {
+            return ScoreLogic.GameSides(teamSides[matchzyTeam1], teamSides[matchzyTeam2], sidesSwappedBeforeGame);
+        }
+
         private (int t1score, int t2score) GetTeamsScore()
         {
             var teamEntities = Utilities.FindAllEntitiesByDesignerName<CCSTeam>("cs_team_manager");
+            var (team1Side, team2Side) = GetGameSides();
             int t1score = 0;
             int t2score = 0;
             foreach (var team in teamEntities)
             {
-                if (team.Teamname == teamSides[matchzyTeam1])
+                if (team.Teamname == team1Side)
                 {
                     t1score = team.Score;
                 }
-                else if (team.Teamname == teamSides[matchzyTeam2])
+                else if (team.Teamname == team2Side)
                 {
                     t2score = team.Score;
                 }
@@ -1114,6 +1126,7 @@ namespace MatchZy
 
         public void HandlePostRoundStartEvent(EventRoundStart @event)
         {
+            sidesSwappedBeforeGame = false;
             if (isDryRun) RandomizeSpawns();
             if (!matchStarted) return;
             playerHasTakenDamage = false;
@@ -1188,6 +1201,7 @@ namespace MatchZy
                     if (swapRequired && !isRoundRestoring)
                     {
                         SwapSidesInTeamData(false);
+                        sidesSwappedBeforeGame = true;
                     }
 
                     isRoundRestoring = false;
