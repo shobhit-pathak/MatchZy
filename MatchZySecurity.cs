@@ -15,7 +15,7 @@ namespace MatchZy
             "matchzy_allow_force_ready", "get5_allow_force_ready",
             "matchzy_autostart_mode",
             "matchzy_demo_name_format", "matchzy_demo_path", "matchzy_demo_recording_enabled",
-            "matchzy_demo_upload_url", "matchzy_demo_upload_header_key", "matchzy_demo_upload_header_value",
+            "matchzy_demo_upload_url", "matchzy_demo_upload_header_key", "matchzy_demo_upload_header_value", "matchzy_demo_upload_chunk_size_mb",
             "get5_demo_upload_url", "get5_demo_upload_header_key", "get5_demo_upload_header_value",
             "matchzy_remote_backup_url", "matchzy_remote_backup_header_key", "matchzy_remote_backup_header_value",
             "get5_remote_backup_url", "get5_remote_backup_header_key", "get5_remote_backup_header_value",

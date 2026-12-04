@@ -40,6 +40,25 @@ MatchZy will add these HTTP headers to its demo upload request:
 2. `MatchZy-MapNumber` is the zero-indexed map number in the series.
 3. `MatchZy-MatchId` Unique ID of the match.
 
+### Chunked upload
+
+Some proxies limit the size of a request body: Cloudflare, for instance, refuses bodies over 100 MB, and a full match demo
+is often bigger. With `matchzy_demo_upload_chunk_size_mb <megabytes>`, MatchZy sends the demo in several requests of at most
+that size instead of one, one after the other. Each request carries the headers above, plus:
+
+1. `MatchZy-Upload-Id` is the same for every chunk of a file, so your server can put them back together.
+2. `MatchZy-Chunk-Index` is the zero-indexed position of the chunk.
+3. `MatchZy-Chunk-Count` is the number of chunks in the file.
+4. `MatchZy-Chunk-Offset` is the position of the chunk's first byte in the file.
+5. `MatchZy-File-Size` is the size of the whole file, in bytes.
+
+The next chunk is only sent once your server answered the previous one with a 2xx status. A chunk that fails with a network
+error, a timeout, `408`, `429` or a `5xx` status is sent again (up to 3 attempts); any other answer stops the upload. A chunk
+can therefore arrive twice: store it at its offset, and keep the file once all its chunks are in.
+
+Example: `matchzy_demo_upload_chunk_size_mb 90` (behind Cloudflare). Leave it at `0` (the default) to send each demo in a
+single request, as before; your server must support chunks before you turn this on.
+
 
 ### Example
 
