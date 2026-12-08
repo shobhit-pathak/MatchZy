@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+
 namespace MatchZy
 {
     // One request's part of the file (the whole file when uploads are not chunked).
@@ -38,7 +40,17 @@ namespace MatchZy
         // statusCode is null when no response came back (network error, timeout).
         public static bool IsRetryable(int? statusCode) => statusCode is null or 408 or 429 or >= 500;
 
-        public static TimeSpan RetryDelay(int failedAttempts) => TimeSpan.FromSeconds(5 * failedAttempts);
+        // A Retry-After header longer than this is cut down, so that a receiver cannot hold the upload for hours.
+        public static readonly TimeSpan MaxRetryAfter = TimeSpan.FromMinutes(2);
+
+        // Waits what the receiver asked for in Retry-After (usually sent with 429 or 503), otherwise 5 s, 10 s...
+        public static TimeSpan RetryDelay(int failedAttempts, TimeSpan? retryAfter = null) => retryAfter is TimeSpan asked
+            ? TimeSpan.FromTicks(Math.Clamp(asked.Ticks, 0, MaxRetryAfter.Ticks))
+            : TimeSpan.FromSeconds(5 * failedAttempts);
+
+        // Retry-After holds either a number of seconds or a date.
+        public static TimeSpan? RetryAfter(RetryConditionHeaderValue? header, DateTimeOffset now) =>
+            header?.Delta ?? (header?.Date is DateTimeOffset date ? date - now : null);
 
         // Sends the file, chunk after chunk: the next chunk only leaves once the previous one was accepted (any 2xx).
         // fileHeaders go on every request; chunk headers are added only when chunkSizeBytes > 0.
@@ -58,7 +70,7 @@ namespace MatchZy
                 string part = chunked ? $" chunk {chunk.Index + 1}/{chunk.Count}" : "";
                 for (int attempt = 1; ; attempt++)
                 {
-                    var (statusCode, error) = await SendAsync(client, url, filePath, fileHeaders, authHeaderKey, authHeaderValue, chunked ? (uploadId, fileSize) : null, chunk);
+                    var (statusCode, error, retryAfter) = await SendAsync(client, url, filePath, fileHeaders, authHeaderKey, authHeaderValue, chunked ? (uploadId, fileSize) : null, chunk);
                     if (error == null) break;
 
                     if (!IsRetryable(statusCode) || attempt >= maxAttempts)
@@ -66,7 +78,7 @@ namespace MatchZy
                         log($"[UploadFileAsync ERROR] Failed to upload{(chunked ? part : " file")}. {error}");
                         return false;
                     }
-                    TimeSpan delay = RetryDelay(attempt);
+                    TimeSpan delay = RetryDelay(attempt, retryAfter);
                     log($"[UploadFileAsync] Upload of{part} failed ({error}), retrying in {delay.TotalSeconds}s (attempt {attempt + 1}/{maxAttempts}).");
                     await wait(delay);
                 }
@@ -76,7 +88,7 @@ namespace MatchZy
         }
 
         // One POST; error is null when the receiver accepted it.
-        private static async Task<(int? StatusCode, string? Error)> SendAsync(HttpClient client, string url, string filePath,
+        private static async Task<(int? StatusCode, string? Error, TimeSpan? RetryAfter)> SendAsync(HttpClient client, string url, string filePath,
             IReadOnlyList<KeyValuePair<string, string>> fileHeaders, string authHeaderKey, string authHeaderValue,
             (string UploadId, long FileSize)? upload, UploadChunk chunk)
         {
@@ -105,47 +117,66 @@ namespace MatchZy
             try
             {
                 using HttpResponseMessage response = await client.SendAsync(request);
-                if (response.IsSuccessStatusCode) return ((int)response.StatusCode, null);
-                return ((int)response.StatusCode, $"Status code: {response.StatusCode} Response: {await response.Content.ReadAsStringAsync()}");
+                if (response.IsSuccessStatusCode) return ((int)response.StatusCode, null, null);
+                return ((int)response.StatusCode, $"Status code: {response.StatusCode} Response: {await response.Content.ReadAsStringAsync()}",
+                    RetryAfter(response.Headers.RetryAfter, DateTimeOffset.UtcNow));
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
             {
-                return (null, e.Message);
+                return (null, e.Message, null);
             }
         }
     }
 
-    // Read-only view of the next `length` bytes of a stream: one chunk of the file, streamed without loading it in memory.
+    // Read-only view of the next `length` bytes of a seekable stream: one chunk of the file, streamed without loading it in memory.
+    // Seekable within the chunk (Position 0 = the chunk's first byte) so that StreamContent can rewind it and send it again,
+    // which HttpClient does when it follows a 307/308 redirect.
     public sealed class FileSegmentStream : Stream
     {
         private readonly Stream inner;
-        private long remaining;
+        private readonly long start;
+        private readonly long length;
+        private long position;
 
         public FileSegmentStream(Stream inner, long length)
         {
             this.inner = inner;
-            remaining = length;
+            start = inner.Position;
+            this.length = length;
         }
 
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        private long Remaining => Math.Max(0, length - position);
 
-        public override int Read(byte[] buffer, int offset, int count)
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position
         {
-            if (remaining <= 0) return 0;
-            int read = inner.Read(buffer, offset, (int)Math.Min(count, remaining));
-            remaining -= read;
+            get => position;
+            set
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(value);
+                inner.Position = start + value;
+                position = value;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (Remaining == 0) return 0;
+            int read = inner.Read(buffer[..(int)Math.Min(buffer.Length, Remaining)]);
+            position += read;
             return read;
         }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (remaining <= 0) return 0;
-            int read = await inner.ReadAsync(buffer[..(int)Math.Min(buffer.Length, remaining)], cancellationToken);
-            remaining -= read;
+            if (Remaining == 0) return 0;
+            int read = await inner.ReadAsync(buffer[..(int)Math.Min(buffer.Length, Remaining)], cancellationToken);
+            position += read;
             return read;
         }
 
@@ -153,7 +184,19 @@ namespace MatchZy
             ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            Position = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => position + offset,
+                SeekOrigin.End => length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            };
+            return position;
+        }
+
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }

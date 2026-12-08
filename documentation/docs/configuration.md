@@ -99,7 +99,7 @@ Again, inside `csgo/cfg/MatchZy`, a file named `config.cfg` should be present. T
 Example: `matchzy_demo_upload_url "https://your-website.com/upload-endpoint"` <br>**`Default: ""`**
 
 ####`matchzy_demo_upload_chunk_size_mb`
-:   If above 0, the demo is [uploaded in chunks](../gotv#chunked-upload): several HTTP requests of at most this many megabytes, for receivers behind a proxy that limits the request size (use 90 behind Cloudflare, which refuses bodies over 100 MB). Your upload endpoint must support chunks. 0 sends the whole demo in one request.<br>**`Default: 0`**
+:   If above 0, the demo is [uploaded in chunks](../gotv#chunked-upload): several HTTP requests of at most this many MiB (1 MiB = 1,048,576 bytes), for receivers behind a proxy that limits the request size (use 90 behind Cloudflare, which refuses bodies over 100 MB). Your upload endpoint must support chunks. 0 sends the whole demo in one request.<br>**`Default: 0`**
 
 ####`matchzy_kick_when_no_match_loaded`
 :   Whether to kick all clients and prevent anyone from joining the server if no match is loaded. This means if server is in match mode, a match needs to be set-up using `matchzy_loadmatch`/`matchzy_loadmatch_url` to load and configure a match.<br>**`Default: false`**

@@ -16,7 +16,7 @@ namespace MatchZy
         public string demoUploadURL = "";
         public string demoUploadHeaderKey = "";
         public string demoUploadHeaderValue = "";
-        // 0 = the whole demo in one request; otherwise the size of each request in MB (see DemoUploadLogic).
+        // 0 = the whole demo in one request; otherwise the size of each request in MiB (see DemoUploadLogic).
         public int demoUploadChunkSizeMb = 0;
 
         public string activeDemoFile = "";
@@ -181,7 +181,7 @@ namespace MatchZy
             if (headerValue != "") demoUploadHeaderValue = headerValue;
         }
 
-        [ConsoleCommand("matchzy_demo_upload_chunk_size_mb", "If above 0, demos are uploaded in several HTTP requests of at most this many MB (e.g. 90 behind Cloudflare, which refuses bodies over 100 MB). Default: 0 (one request)")]
+        [ConsoleCommand("matchzy_demo_upload_chunk_size_mb", "If above 0, demos are uploaded in several HTTP requests of at most this many MiB (e.g. 90 behind Cloudflare, which refuses bodies over 100 MB). Default: 0 (one request)")]
         public void DemoUploadChunkSizeCommand(CCSPlayerController? player, CommandInfo command)
         {
             if (player != null) return;

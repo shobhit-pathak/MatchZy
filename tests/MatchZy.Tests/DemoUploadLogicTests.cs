@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
 using MatchZy;
 
 namespace MatchZy.Tests;
@@ -12,6 +14,9 @@ public class DemoUploadLogicTests : IDisposable
     {
         public List<SentRequest> Requests { get; } = new();
 
+        // Added to every failed answer.
+        public RetryConditionHeaderValue? RetryAfter { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             byte[] body = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
@@ -20,8 +25,58 @@ public class DemoUploadLogicTests : IDisposable
 
             HttpStatusCode? status = Requests.Count <= script.Length ? script[Requests.Count - 1] : HttpStatusCode.OK;
             if (status == null) throw new HttpRequestException("Connection reset");
-            return new HttpResponseMessage(status.Value) { Content = new StringContent(status.Value.ToString()) };
+            var response = new HttpResponseMessage(status.Value) { Content = new StringContent(status.Value.ToString()) };
+            if (!response.IsSuccessStatusCode) response.Headers.RetryAfter = RetryAfter;
+            return response;
         }
+    }
+
+    // A real HTTP server on the loopback interface: HttpClient's redirect handling lives in the socket handler, not in a
+    // mocked HttpMessageHandler. Answers `redirectStatus` to every request to a path ending in "/upload", sending it to the
+    // same path with a trailing slash (as FastAPI/Starlette does), and 200 to the rest.
+    private sealed class RedirectingServer : IDisposable
+    {
+        private readonly HttpListener listener = new();
+        private readonly int redirectStatus;
+        public string BaseUrl { get; }
+        public List<(string Path, byte[] Body, string? ChunkIndex)> Requests { get; } = new();
+
+        public RedirectingServer(int redirectStatus)
+        {
+            this.redirectStatus = redirectStatus;
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            BaseUrl = $"http://127.0.0.1:{port}/";
+            listener.Prefixes.Add(BaseUrl);
+            listener.Start();
+            _ = Task.Run(ServeAsync);
+        }
+
+        private async Task ServeAsync()
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext context;
+                try { context = await listener.GetContextAsync(); }
+                catch (Exception) { return; } // listener stopped
+
+                using var body = new MemoryStream();
+                await context.Request.InputStream.CopyToAsync(body);
+                string path = context.Request.Url!.AbsolutePath;
+                lock (Requests) Requests.Add((path, body.ToArray(), context.Request.Headers[DemoUploadLogic.ChunkIndexHeader]));
+
+                if (path.EndsWith("/upload"))
+                {
+                    context.Response.StatusCode = redirectStatus;
+                    context.Response.RedirectLocation = path + "/";
+                }
+                context.Response.Close();
+            }
+        }
+
+        public void Dispose() => listener.Close();
     }
 
     private static readonly KeyValuePair<string, string>[] FileHeaders =
@@ -140,6 +195,73 @@ public class DemoUploadLogicTests : IDisposable
         Assert.False(await Upload(handler, 100));
 
         Assert.Equal(2, handler.Requests.Count);
+        Assert.Empty(waits);
+    }
+
+    [Fact]
+    public async Task WaitsWhatRetryAfterAsks()
+    {
+        var handler = new ScriptedHandler(HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable)
+        {
+            RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30)),
+        };
+        Assert.True(await Upload(handler, 100));
+
+        Assert.Equal(new[] { TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30) }, waits);
+    }
+
+    [Fact]
+    public void ReadsRetryAfterAsSecondsOrAsADate()
+    {
+        var now = new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        Assert.Null(DemoUploadLogic.RetryAfter(null, now));
+        Assert.Equal(TimeSpan.FromSeconds(20), DemoUploadLogic.RetryAfter(new RetryConditionHeaderValue(TimeSpan.FromSeconds(20)), now));
+        Assert.Equal(TimeSpan.FromSeconds(45), DemoUploadLogic.RetryAfter(new RetryConditionHeaderValue(now.AddSeconds(45)), now));
+    }
+
+    [Fact]
+    public void BoundsTheRetryAfterDelay()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), DemoUploadLogic.RetryDelay(2));
+        Assert.Equal(TimeSpan.FromSeconds(3), DemoUploadLogic.RetryDelay(2, TimeSpan.FromSeconds(3)));
+        Assert.Equal(DemoUploadLogic.MaxRetryAfter, DemoUploadLogic.RetryDelay(1, TimeSpan.FromHours(6)));
+        Assert.Equal(TimeSpan.Zero, DemoUploadLogic.RetryDelay(1, TimeSpan.FromSeconds(-30))); // a date already past
+    }
+
+    [Fact]
+    public async Task ASegmentCanBeSentAgainAfterARewind()
+    {
+        using FileStream file = File.OpenRead(filePath);
+        file.Seek(100, SeekOrigin.Begin);
+        using var content = new StreamContent(new FileSegmentStream(file, 100));
+
+        // What HttpClient does on a 307/308: StreamContent rewinds the stream and serializes it again.
+        for (int send = 0; send < 2; send++)
+        {
+            using var sent = new MemoryStream();
+            await content.CopyToAsync(sent);
+            Assert.Equal(fileBytes[100..200], sent.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(307, 0L)] // whole file, e.g. FastAPI/Starlette redirecting /upload to /upload/
+    [InlineData(308, 0L)] // e.g. a proxy redirecting http:// to https://
+    [InlineData(307, 100L)]
+    [InlineData(308, 100L)]
+    public async Task FollowsARedirectWithTheSameBody(int redirectStatus, long chunkSizeBytes)
+    {
+        using var server = new RedirectingServer(redirectStatus);
+        Assert.True(await DemoUploadLogic.UploadAsync(new HttpClient(), server.BaseUrl + "upload", filePath, FileHeaders, "", "",
+            chunkSizeBytes, logs.Add, delay => { waits.Add(delay); return Task.CompletedTask; }));
+
+        // Every request is redirected once, then sent again to /upload/ with the same body.
+        var redirected = server.Requests.Where(request => request.Path == "/upload").ToList();
+        var delivered = server.Requests.Where(request => request.Path == "/upload/").ToList();
+        Assert.Equal(chunkSizeBytes > 0 ? 3 : 1, delivered.Count);
+        Assert.Equal(redirected.Select(request => request.Body), delivered.Select(request => request.Body));
+        Assert.Equal(fileBytes, delivered.SelectMany(request => request.Body).ToArray());
+        if (chunkSizeBytes > 0) Assert.Equal(new[] { "0", "1", "2" }, delivered.Select(request => request.ChunkIndex));
         Assert.Empty(waits);
     }
 
