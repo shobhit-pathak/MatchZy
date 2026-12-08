@@ -38,6 +38,7 @@ namespace MatchZy
                 ["matchzy_demo_upload_url"] = Url(() => demoUploadURL, v => demoUploadURL = v),
                 ["matchzy_demo_upload_header_key"] = Text(() => demoUploadHeaderKey, v => demoUploadHeaderKey = v),
                 ["matchzy_demo_upload_header_value"] = Text(() => demoUploadHeaderValue, v => demoUploadHeaderValue = v),
+                ["matchzy_demo_upload_chunk_size_mb"] = Int(() => demoUploadChunkSizeMb, v => demoUploadChunkSizeMb = Math.Max(0, v)),
                 ["matchzy_stop_command_available"] = Bool(() => isStopCommandAvailable, v => isStopCommandAvailable = v),
                 ["matchzy_use_pause_command_for_tactical_pause"] = Bool(() => isPauseCommandForTactical, v => isPauseCommandForTactical = v),
                 ["matchzy_pause_after_restore"] = Bool(() => pauseAfterRoundRestore, v => pauseAfterRoundRestore = v),

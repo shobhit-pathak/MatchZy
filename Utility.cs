@@ -2030,7 +2030,8 @@ namespace MatchZy
             return value;
         }
 
-        public async Task UploadFileAsync(string? filePath, string fileUploadURL, string headerKey, string headerValue, long matchId, int mapNumber, int roundNumber)
+        // chunkSizeMb > 0 splits the file into requests of at most that size (see DemoUploadLogic); 0 sends it in one request.
+        public async Task UploadFileAsync(string? filePath, string fileUploadURL, string headerKey, string headerValue, long matchId, int mapNumber, int roundNumber, int chunkSizeMb = 0)
         {
             if (filePath == null || fileUploadURL == "")
             {
@@ -2050,37 +2051,25 @@ namespace MatchZy
                     return;
                 }
 
-                // Streamed from disk instead of read into memory (which also failed for files over 2 GB).
-                using FileStream fileStream = File.OpenRead(filePath);
-                using StreamContent content = new(fileStream);
-                content.Headers.Add("Content-Type", "application/octet-stream");
-
-                content.Headers.Add("MatchZy-FileName", Path.GetFileName(filePath));
-                content.Headers.Add("MatchZy-MatchId", matchId.ToString());
-                content.Headers.Add("MatchZy-MapNumber", mapNumber.ToString());
-                content.Headers.Add("MatchZy-RoundNumber", roundNumber.ToString());
-
-                // For Get5 Panel
-                content.Headers.Add("Get5-FileName", Path.GetFileName(filePath));
-                content.Headers.Add("Get5-MatchId", matchId.ToString());
-                content.Headers.Add("Get5-MapNumber", mapNumber.ToString());
-                content.Headers.Add("Get5-RoundNumber", roundNumber.ToString());
-
-
-                if (!string.IsNullOrEmpty(headerKey) && !string.IsNullOrEmpty(headerValue))
+                string fileName = Path.GetFileName(filePath);
+                var fileHeaders = new List<KeyValuePair<string, string>>
                 {
-                    httpClient.DefaultRequestHeaders.Add(headerKey, headerValue);
-                }
+                    new("MatchZy-FileName", fileName),
+                    new("MatchZy-MatchId", matchId.ToString()),
+                    new("MatchZy-MapNumber", mapNumber.ToString()),
+                    new("MatchZy-RoundNumber", roundNumber.ToString()),
+                    // For Get5 Panel
+                    new("Get5-FileName", fileName),
+                    new("Get5-MatchId", matchId.ToString()),
+                    new("Get5-MapNumber", mapNumber.ToString()),
+                    new("Get5-RoundNumber", roundNumber.ToString()),
+                };
 
-                HttpResponseMessage response = await httpClient.PostAsync(fileUploadURL, content);
-
-                if (response.IsSuccessStatusCode)
+                bool uploaded = await DemoUploadLogic.UploadAsync(httpClient, fileUploadURL, filePath, fileHeaders, headerKey, headerValue,
+                    DemoUploadLogic.ChunkSizeBytes(chunkSizeMb), Log);
+                if (uploaded)
                 {
-                    Log($"[UploadFileAsync] File upload successful for matchId: {matchId} mapNumber: {mapNumber} fileName: {Path.GetFileName(filePath)}.");
-                }
-                else
-                {
-                    Log($"[UploadFileAsync ERROR] Failed to upload file. Status code: {response.StatusCode} Response: {await response.Content.ReadAsStringAsync()}");
+                    Log($"[UploadFileAsync] File upload successful for matchId: {matchId} mapNumber: {mapNumber} fileName: {fileName}.");
                 }
             }
             catch (Exception e)
