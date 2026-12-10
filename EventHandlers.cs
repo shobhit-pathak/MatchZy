@@ -89,6 +89,16 @@ public partial class MatchZy
                 playerReadyStatus.Remove(userId);
                 connectedPlayers--;
             }
+            // Player stats are written at round_end, for the players still on the server. Write the leaving player's
+            // stats now, or the kills of the round they leave in are lost (e.g. a dead player leaving in the last round).
+            if (isMatchLive && !currentMapFinished)
+            {
+                var (playerStats, _, _) = GetPlayerStatsDict();
+                if (playerStats.TryGetValue(player.SteamID, out var leavingPlayerStats))
+                {
+                    database.UpdatePlayerStatsAsync(liveMatchId, matchConfig.CurrentMapNumber, new() { [player.SteamID] = leavingPlayerStats });
+                }
+            }
             playerData.Remove(userId);
             pracUsedBots.Remove(userId);
 

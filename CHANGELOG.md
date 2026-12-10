@@ -1,5 +1,7 @@
 # MatchZy Changelog
 
+- Fixed `matchzy_stats_players` (and the stats CSV) missing a player's stats from the round they left in, for example a kill made in the map's last round by a player who then died and left before the round ended. A leaving player's stats are now written when they disconnect.
+
 # 0.9.3
 
 ### November 13, 2026
