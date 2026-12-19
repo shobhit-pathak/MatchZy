@@ -2081,7 +2081,8 @@ namespace MatchZy
         [ConsoleCommand("css_showspawns", "Highlights all the competitive spawns")]
         public void OnShowSpawnsCommand(CCSPlayerController? player, CommandInfo? command)
         {
-            if (!isPractice || !IsPlayerValid(player)) return;
+            // Not during a dry run: the beams stay hidden there and use doesn't teleport, so they would only show until the next round.
+            if (!isPractice || isDryRun || !IsPlayerValid(player)) return;
             showSpawnsEnabled = true;
             ShowSpawnBeams();
             PrintToPlayerChat(player!, Localizer["matchzy.pm.showspawnsuse"]);
