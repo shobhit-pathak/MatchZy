@@ -1,5 +1,7 @@
 # MatchZy Changelog
 
+- Updated MySqlConnector to 2.6.1, which fixes GHSA-473q-m89c-ghf8: with `SslMode` set to `VerifyCA` or `VerifyFull` and no `SslCa`, the database password could be sent in clear text before the server certificate was checked.
+
 # 0.9.3
 
 ### November 13, 2026
