@@ -461,8 +461,13 @@ namespace MatchZy
                 }
 
                 // Handling player commands
-                if (commandActions.ContainsKey(message)) {
-                    commandActions[message](player, null);
+                if (commandActions.TryGetValue(message, out var chatAction)) {
+                    var caller = player;
+                    Server.NextFrame(() =>
+                    {
+                        if (caller == null || !caller.IsValid) return;
+                        chatAction(caller, null);
+                    });
                 }
 
                 // .forceend / .endmatch with a winner (without one they are handled by commandActions above).
