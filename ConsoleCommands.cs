@@ -595,6 +595,15 @@ namespace MatchZy
         [ConsoleCommand("css_forcestart", "Force starts the match")]
         public void OnStartCommand(CCSPlayerController? player, CommandInfo? command)
         {
+            Server.NextFrame(() =>
+            {
+                if (player != null && !player.IsValid) return;
+                StartCommandNow(player);
+            });
+        }
+
+        private void StartCommandNow(CCSPlayerController? player)
+        {
             if (IsPlayerAdmin(player, "css_start", "@css/config"))
             {
                 if (isPractice)

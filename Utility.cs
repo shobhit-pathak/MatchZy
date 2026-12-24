@@ -791,6 +791,11 @@ namespace MatchZy
 
         private void HandleMatchStart()
         {
+            Server.NextFrame(HandleMatchStartNow);
+        }
+
+        private void HandleMatchStartNow()
+        {
             isPractice = false;
             isDryRun = false;
             if (isRoundRestorePending)
