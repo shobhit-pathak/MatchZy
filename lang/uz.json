@@ -111,6 +111,11 @@
   "matchzy.pm.savepos": "Lavozim saqlandi",
   "matchzy.pm.loadpos": "Lavozim yuklandi",
   "matchzy.pm.notsavedpos": "Siz hali lavozim saqlamadingiz!",
+  "matchzy.pm.setspawn": "Spawn point set. You will respawn here in practice mode. Use .clearspawn to reset.",
+  "matchzy.pm.spawncleared": "Spawn point cleared. You will respawn at your team's normal spawns.",
+  "matchzy.pm.spawninvalid": "You must be alive and on a team to set your spawn point.",
+  "matchzy.pm.spawnnoclip": "You cannot set your spawn point while noclipping.",
+  "matchzy.pm.nosavedspawn": "You have not set a spawn point in practice mode.",
 
   "matchzy.rs.minreadyplayers": "Tayyor bo‘lish uchun serverda kamida {green}{0}{default} o‘yinchi bo‘lishi kerak.",
   "matchzy.rs.forcereadiedby": "Jamoangiz {green}{0}{default} tomonidan majburiy tayyor deb belgilandi",

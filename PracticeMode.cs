@@ -123,6 +123,9 @@ namespace MatchZy
         Dictionary<int, DateTime> lastGrenadeThrownTime = new();
         Dictionary<int, PlayerPracticeTimer> playerTimers = new();
         Dictionary<int, PlayerLocationData> savedPlayerLocationData = new();
+        Dictionary<int, PlayerLocationData> practiceRespawnData = new();
+        Dictionary<int, long> practiceRespawnTokens = new();
+        long practiceRespawnTokenCounter = 0;
 
         public Dictionary<byte, List<Position>> spawnsData = GetEmptySpawnsData();
 
@@ -158,13 +161,14 @@ namespace MatchZy
             };
         }
 
-        public void StartPracticeMode()
+        public void StartPracticeMode(bool clearRespawns = true)
         {
             if (matchStarted) return;
             isPractice = true;
             isDryRun = false;
             isWarmup = false;
             readyAvailable = false;
+            if (clearRespawns) ClearPracticeRespawnState();
 
             var absolutePath = Path.Join(Server.GameDirectory + "/csgo/cfg", practiceCfgPath);
 
@@ -184,6 +188,7 @@ namespace MatchZy
             GetSpawns();
             PrintToAllChat($"Practice mode loaded!");
             Server.PrintToChatAll($" {ChatColors.Green}Spawns: {ChatColors.Default}.spawn, .ctspawn, .tspawn, .bestspawn, .worstspawn");
+            Server.PrintToChatAll($" {ChatColors.Green}Spawn Point: {ChatColors.Default}.setspawn, .clearspawn");
             Server.PrintToChatAll($" {ChatColors.Green}Bots: {ChatColors.Default}.bot, .nobots, .crouchbot, .boost, .crouchboost");
             Server.PrintToChatAll($" {ChatColors.Green}Nades: {ChatColors.Default}.loadnade, .savenade, .importnade, .listnades");
             Server.PrintToChatAll($" {ChatColors.Green}Nade Throw: {ChatColors.Default}.rethrow, .throwindex <index>, .lastindex, .delay <number>");
@@ -191,6 +196,62 @@ namespace MatchZy
             // On new line to prevent text cutting off
             Server.PrintToChatAll($" {ChatColors.Green}Utility & Toggles: {ChatColors.Default}.savepos, .loadpos");
             Server.PrintToChatAll($" {ChatColors.Green}Sides & Others: {ChatColors.Default}.ct, .t, .spec, .fas, .god, .dryrun, .break, .exitprac");
+        }
+
+        private void ClearPracticeRespawnState()
+        {
+            practiceRespawnData.Clear();
+            practiceRespawnTokens.Clear();
+        }
+
+        private void InvalidatePracticeRespawn(CCSPlayerController? player)
+        {
+            if (player != null && player.UserId.HasValue)
+            {
+                practiceRespawnTokens.Remove(player.UserId.Value);
+            }
+        }
+
+        private bool IsOnCompetitiveSpawn(CCSPlayerController player)
+        {
+            if (!IsPlayerValid(player)) return false;
+            Vector? playerPosition = player.PlayerPawn.Value?.AbsOrigin;
+            if (playerPosition == null) return false;
+            if (!spawnsData.TryGetValue(player.TeamNum, out var teamSpawns)) return false;
+            foreach (var spawn in teamSpawns)
+            {
+                if ((playerPosition - spawn.PlayerPosition).Length() <= 64f) return true;
+            }
+            return false;
+        }
+
+        private void ApplyPracticeRespawn(CCSPlayerController? player, int userId, long token, bool immediateSucceeded, int attempt = 0)
+        {
+            if (!isPractice || isDryRun) return;
+            if (player == null || !player.IsValid || !player.UserId.HasValue || player.UserId.Value != userId) return;
+            if (!practiceRespawnTokens.TryGetValue(userId, out long currentToken) || currentToken != token) return;
+            if (!practiceRespawnData.TryGetValue(userId, out var practiceSpawn)) return;
+
+            // If the immediate teleport succeeded, only re-apply when the engine snapped the player
+            // back to a competitive spawn. Otherwise the player has already moved or teleported away.
+            if (immediateSucceeded && attempt == 0)
+            {
+                Vector? playerPosition = IsPlayerValid(player) ? player.PlayerPawn.Value?.AbsOrigin : null;
+                if (playerPosition == null) return;
+                if ((playerPosition - practiceSpawn.Position).Length() <= 64f) return;
+                if (!IsOnCompetitiveSpawn(player)) return;
+            }
+
+            if (IsPlayerValid(player) && player.PawnIsAlive &&
+                PlayerTeleport.TeleportUpright(player, practiceSpawn.Position, practiceSpawn.Angle))
+            {
+                return;
+            }
+            // The pawn may not have finished spawning yet; retry briefly while this spawn is still current.
+            if (attempt < 3)
+            {
+                AddTimer(0.05f, () => ApplyPracticeRespawn(player, userId, token, immediateSucceeded, attempt + 1), TimerFlags.STOP_ON_MAPCHANGE);
+            }
         }
 
         public void GetSpawns()
@@ -240,6 +301,7 @@ namespace MatchZy
                     // Adjusting the spawnNumber according to the array index.
                     spawnNumber -= 1;
                     if (spawnsData.ContainsKey(teamNum) && spawnsData[teamNum].Count <= spawnNumber) return;
+                    InvalidatePracticeRespawn(player);
                     player!.PlayerPawn.Value!.Teleport(spawnsData[teamNum][spawnNumber].PlayerPosition, spawnsData[teamNum][spawnNumber].PlayerAngle, new Vector(0, 0, 0));
                     // ReplyToUserCommand(player, $"Moved to spawn: {spawnNumber+1}/{spawnsData[teamNum].Count}");
                     ReplyToUserCommand(player, Localizer["matchzy.pm.movedtospawn", $"{spawnNumber + 1}/{spawnsData[teamNum].Count}"]);
@@ -664,6 +726,7 @@ namespace MatchZy
                                     QAngle loadedPlayerAngle = new QAngle(angX, angY, angZ);
 
                                     // Teleport player
+                                    InvalidatePracticeRespawn(player);
                                     PlayerTeleport.TeleportUpright(player, loadedPlayerPos, loadedPlayerAngle);
 
                                     // Change player inv slot (imported lineups have no type)
@@ -839,11 +902,12 @@ namespace MatchZy
             KickBots();
             pracUsedBots = new Dictionary<int, Dictionary<string, object>>();
             noFlashList = new();
+            // Dry runs keep their normal spawns; don't let a pending practice respawn override them.
+            practiceRespawnTokens.Clear();
+            isDryRun = true;
 
             ExecUnpracCommands();
             ExecDryRunCFG();
-
-            isDryRun = true;
         }
 
         [ConsoleCommand("css_spawn", "Teleport to provided spawn")]
@@ -1250,6 +1314,32 @@ namespace MatchZy
         public HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
         {
             var player = @event.Userid;
+
+            // Respawn human players at their personal .setspawn location while in practice mode.
+            // This runs before the pawn validation below so a retry is scheduled even if the pawn
+            // is not ready yet when the event fires. Dry runs keep their normal spawns.
+            if (isPractice && !isDryRun && player != null && player.IsValid && !player.IsBot && !player.IsHLTV && player.UserId.HasValue)
+            {
+                int userId = player.UserId.Value;
+                if (practiceRespawnData.TryGetValue(userId, out var practiceSpawn))
+                {
+                    long token = ++practiceRespawnTokenCounter;
+                    practiceRespawnTokens[userId] = token;
+                    bool immediateSucceeded = false;
+                    if (IsPlayerValid(player) && player.PawnIsAlive)
+                    {
+                        immediateSucceeded = PlayerTeleport.TeleportUpright(player, practiceSpawn.Position, practiceSpawn.Angle);
+                    }
+                    // Verify the spawn settled (or retry if the pawn was not ready). The token makes sure
+                    // a newer spawn, explicit teleport, clear, disconnect or map change cancels it.
+                    AddTimer(0.1f, () => ApplyPracticeRespawn(player, userId, token, immediateSucceeded), TimerFlags.STOP_ON_MAPCHANGE);
+                }
+                else
+                {
+                    practiceRespawnTokens.Remove(userId);
+                }
+            }
+
             if (!IsPlayerValid(player)) return HookResult.Continue;
 
             // disable noclip on spawn -- all no clipping functionality is handled by the plugin!
@@ -1576,6 +1666,7 @@ namespace MatchZy
             noFlashList = new();
             lastGrenadesData = new();
             nadeSpecificLastGrenadeData = new();
+            ClearPracticeRespawnState();
         }
 
         public bool IsValidPositionForLastGrenade(CCSPlayerController player, int position)
@@ -1623,6 +1714,7 @@ namespace MatchZy
                     if (IsValidPositionForLastGrenade(player, positionNumber))
                     {
                         positionNumber -= 1;
+                        InvalidatePracticeRespawn(player);
                         if (lastGrenadesData[userId][positionNumber].LoadPosition(player))
                         {
                             // PrintToPlayerChat(player, $"Teleported to grenade of history position: {positionNumber+1}/{lastGrenadesData[userId].Count}");
@@ -1764,8 +1856,73 @@ namespace MatchZy
             }
             
             Log($"[LoadPos] LoadPos position for UserID {userId}, Position: {playerLocationData.Position}, Angles: {playerLocationData.Angle}!");
+            InvalidatePracticeRespawn(player);
             playerLocationData.LoadPosition(player);
             PrintToPlayerChat(player, Localizer["matchzy.pm.loadpos"]);
+        }
+
+        [ConsoleCommand("css_setspawn", "Sets your personal respawn point for practice mode")]
+        [ConsoleCommand("css_spawnhere", "Sets your personal respawn point for practice mode")]
+        public void OnSetSpawnCommand(CCSPlayerController? player, CommandInfo? command)
+        {
+            if (!isPractice || player == null || !player.IsValid || !player.UserId.HasValue) return;
+
+            bool validTeam = player.TeamNum == (byte)CsTeam.Terrorist || player.TeamNum == (byte)CsTeam.CounterTerrorist;
+            if (!IsPlayerValid(player) || !player.PawnIsAlive || player.IsBot || player.IsHLTV || !validTeam)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
+                return;
+            }
+
+            var pawn = player.PlayerPawn.Value;
+            if (pawn == null)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
+                return;
+            }
+            if (pawn.MoveType == MoveType_t.MOVETYPE_NOCLIP)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawnnoclip"]);
+                return;
+            }
+
+            var origin = pawn.AbsOrigin;
+            var eyeAngles = pawn.EyeAngles;
+            if (origin == null || eyeAngles == null ||
+                !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) || !float.IsFinite(origin.Z) ||
+                !float.IsFinite(eyeAngles.X) || !float.IsFinite(eyeAngles.Y) || !float.IsFinite(eyeAngles.Z))
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
+                return;
+            }
+
+            int userId = player.UserId.Value;
+            Vector position = new(origin.X, origin.Y, origin.Z);
+            QAngle angle = new(eyeAngles.X, eyeAngles.Y, eyeAngles.Z);
+
+            practiceRespawnData[userId] = new PlayerLocationData(position, angle);
+            practiceRespawnTokens.Remove(userId);
+            Log($"[SetSpawn] Set practice respawn for UserID {userId}, Position: {position}, Angle: {angle}!");
+            PrintToPlayerChat(player, Localizer["matchzy.pm.setspawn"]);
+        }
+
+        [ConsoleCommand("css_clearspawn", "Clears your personal respawn point for practice mode")]
+        [ConsoleCommand("css_clearspawnhere", "Clears your personal respawn point for practice mode")]
+        [ConsoleCommand("css_removespawn", "Clears your personal respawn point for practice mode")]
+        public void OnClearSpawnCommand(CCSPlayerController? player, CommandInfo? command)
+        {
+            if (!isPractice || player == null || !player.IsValid || !player.UserId.HasValue) return;
+
+            int userId = player.UserId.Value;
+            practiceRespawnTokens.Remove(userId);
+            if (!practiceRespawnData.Remove(userId))
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.nosavedspawn"]);
+                return;
+            }
+
+            Log($"[ClearSpawn] Cleared practice respawn for UserID {userId}!");
+            PrintToPlayerChat(player, Localizer["matchzy.pm.spawncleared"]);
         }
 
         [ConsoleCommand("css_throwsmoke", "Throws the last thrown smoke")]
@@ -1821,6 +1978,7 @@ namespace MatchZy
                 PrintToPlayerChat(player, Localizer["matchzy.pm.notthrownnade"]);
                 return;
             }
+            InvalidatePracticeRespawn(player);
             lastGrenadesData[userId].Last().LoadPosition(player);
         }
 
@@ -2084,6 +2242,7 @@ namespace MatchZy
                     closestIndex = index;
                 }
             }
+            InvalidatePracticeRespawn(player);
             player!.PlayerPawn.Value!.Teleport(teamSpawns[closestIndex].PlayerPosition, teamSpawns[closestIndex].PlayerAngle, new Vector(0, 0, 0));
         }
 
@@ -2109,6 +2268,7 @@ namespace MatchZy
                     farthestIndex = index;
                 }
             }
+            InvalidatePracticeRespawn(player);
             player!.PlayerPawn.Value!.Teleport(teamSpawns[farthestIndex].PlayerPosition, teamSpawns[farthestIndex].PlayerAngle, new Vector(0, 0, 0));
         }
 

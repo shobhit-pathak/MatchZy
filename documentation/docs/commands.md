@@ -25,6 +25,8 @@ Most of the commands can also be used using ! prefix instead of . (like !ready)
 - `.worstctspawn` Teleports you to CT team's furthest spawn from your current position
 - `.besttspawn` Teleports you to T team's closest spawn from your current position
 - `.worsttspawn` Teleports you to T team's furthest spawn from your current position
+- `.setspawn` Saves your current position and view angle as your personal respawn point in practice mode (Alias: `.spawnhere`)
+- `.clearspawn` Clears your personal respawn point (Aliases: `.clearspawnhere`, `.removespawn`)
 - `.showspawns` Highlights all the competitive spawns
 - `.hidespawns` Hides the highlighted spawns
 - `.bot` Adds a bot on user's current position

@@ -111,6 +111,11 @@
     "matchzy.pm.savepos": "Position gespeichert",
     "matchzy.pm.loadpos": "Position geladen",
     "matchzy.pm.notsavedpos": "Sie haben noch keine Position gespeichert!",
+    "matchzy.pm.setspawn": "Spawn point set. You will respawn here in practice mode. Use .clearspawn to reset.",
+    "matchzy.pm.spawncleared": "Spawn point cleared. You will respawn at your team's normal spawns.",
+    "matchzy.pm.spawninvalid": "You must be alive and on a team to set your spawn point.",
+    "matchzy.pm.spawnnoclip": "You cannot set your spawn point while noclipping.",
+    "matchzy.pm.nosavedspawn": "You have not set a spawn point in practice mode.",
 
     "matchzy.rs.minreadyplayers": "Es müssen mindestens {green}{0}{default} Spieler auf dem Server sein, um bereit zu sein.",
     "matchzy.rs.forcereadiedby": "Dein Team wurde von {green}{0}{default} zwangsweise auf bereit gesetzt",
