@@ -26,6 +26,7 @@ public static class PlayerTeleport
     private static void KeepBodyUpright(CCSPlayerController player, IntPtr pawnHandle, float yaw, int frames)
     {
         if (frames <= 0 || player == null || !player.IsValid) return;
+        if (!player.PlayerPawn.IsValid) return;
         CCSPlayerPawn? pawn = player.PlayerPawn.Value;
         if (pawn == null || !pawn.IsValid || pawn.Handle != pawnHandle) return;
         var node = pawn.CBodyComponent?.SceneNode;
