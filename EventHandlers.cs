@@ -84,6 +84,10 @@ public partial class MatchZy
             if (!player.UserId.HasValue) return HookResult.Continue;
             int userId = player.UserId.Value;
 
+            // Clean up per-player state first so a later failure cannot leave stale entries behind.
+            practiceRespawnData.Remove(userId);
+            practiceRespawnTokens.Remove(userId);
+
             if (playerReadyStatus.ContainsKey(userId))
             {
                 playerReadyStatus.Remove(userId);
@@ -105,7 +109,6 @@ public partial class MatchZy
                 player.Clan = "";
             }
             noFlashList.Remove(userId);
-            practiceRespawnData.Remove(userId);
             practiceSwitchNoDeath.Remove(userId);
             if (playerTimers.TryGetValue(userId, out var practiceTimer))
             {

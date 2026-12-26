@@ -25,8 +25,9 @@ Most of the commands can also be used using ! prefix instead of . (like !ready)
 - `.worstctspawn` Teleports you to CT team's furthest spawn from your current position
 - `.besttspawn` Teleports you to T team's closest spawn from your current position
 - `.worsttspawn` Teleports you to T team's furthest spawn from your current position
-- `.setspawn` Saves your current position and view angle as your personal respawn point in practice mode. You will respawn there after dying or being respawned until you clear it (Alias: `.spawnhere`)
-- `.clearspawn` Clears your personal respawn point and returns you to your team's normal spawns (Aliases: `.clearspawnhere`, `.removespawn`)
+- `.setspawn` Saves your current position and view angle as your personal respawn point in practice mode. You will respawn there on your next respawn after dying or being respawned, until you clear it. It is per-player and resets when you disconnect, practice mode restarts or ends, or the map changes. It cannot be set while noclipping. In a dry run, the usual randomized spawns are used; your saved point applies again when you return to normal practice. (Alias: `.spawnhere`)
+- `.clearspawn` Removes your personal respawn point. Future respawns use your team's normal spawns; this does not move you immediately. (Aliases: `.clearspawnhere`, `.removespawn`)
+- `.spawn <number>`, `.ctspawn <number>` and `.tspawn <number>` still teleport you to the requested spawn immediately and do not clear your personal respawn point.
 - `.showspawns` Highlights all the competitive spawns
 - `.hidespawns` Hides the highlighted spawns
 - `.bot` Adds a bot on user's current position

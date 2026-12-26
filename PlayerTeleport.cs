@@ -18,18 +18,21 @@ public static class PlayerTeleport
 
         pawn.Teleport(position, angle, new Vector(0, 0, 0));
         // The teleport rotation is re-applied for a few ticks, so a single write would be overwritten.
-        KeepBodyUpright(player, angle.Y, 6);
+        // Stop if a respawn/team switch replaces the pawn before those ticks finish.
+        KeepBodyUpright(player, pawn.Handle, angle.Y, 6);
         return true;
     }
 
-    private static void KeepBodyUpright(CCSPlayerController player, float yaw, int frames)
+    private static void KeepBodyUpright(CCSPlayerController player, IntPtr pawnHandle, float yaw, int frames)
     {
         if (frames <= 0 || player == null || !player.IsValid) return;
-        var node = player.PlayerPawn.Value?.CBodyComponent?.SceneNode;
+        CCSPlayerPawn? pawn = player.PlayerPawn.Value;
+        if (pawn == null || !pawn.IsValid || pawn.Handle != pawnHandle) return;
+        var node = pawn.CBodyComponent?.SceneNode;
         if (node == null) return;
         node.AbsRotation.X = 0;
         node.AbsRotation.Y = yaw;
         node.AbsRotation.Z = 0;
-        Server.NextFrame(() => KeepBodyUpright(player, yaw, frames - 1));
+        Server.NextFrame(() => KeepBodyUpright(player, pawnHandle, yaw, frames - 1));
     }
 }

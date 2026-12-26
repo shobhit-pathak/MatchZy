@@ -346,7 +346,8 @@ namespace MatchZy
                 {
                     if (isDryRun)
                     {
-                        StartPracticeMode();
+                        // Returning from a dry run keeps personal practice spawn points.
+                        StartPracticeMode(clearRespawns: false);
                         isDryRun = false;
                         return HookResult.Continue;
                     }
@@ -369,6 +370,8 @@ namespace MatchZy
             // });
 
             RegisterListener<Listeners.OnMapStart>(mapName => {
+                // Saved personal spawn points belong to the previous map; clear them before any new-map spawn can be handled.
+                ClearPracticeRespawnState();
                 // A map change (also one made by another plugin) ends any GOTV recording, so it must not block the next one.
                 isDemoRecording = false;
                 CancelPendingDemoRecording();

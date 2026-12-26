@@ -124,6 +124,8 @@ namespace MatchZy
         Dictionary<int, PlayerPracticeTimer> playerTimers = new();
         Dictionary<int, PlayerLocationData> savedPlayerLocationData = new();
         Dictionary<int, PlayerLocationData> practiceRespawnData = new();
+        Dictionary<int, long> practiceRespawnTokens = new();
+        long practiceRespawnTokenCounter = 0;
 
         public Dictionary<byte, List<Position>> spawnsData = GetEmptySpawnsData();
 
@@ -159,14 +161,14 @@ namespace MatchZy
             };
         }
 
-        public void StartPracticeMode()
+        public void StartPracticeMode(bool clearRespawns = true)
         {
             if (matchStarted) return;
             isPractice = true;
             isDryRun = false;
             isWarmup = false;
             readyAvailable = false;
-            practiceRespawnData.Clear();
+            if (clearRespawns) ClearPracticeRespawnState();
 
             var absolutePath = Path.Join(Server.GameDirectory + "/csgo/cfg", practiceCfgPath);
 
@@ -194,6 +196,38 @@ namespace MatchZy
             // On new line to prevent text cutting off
             Server.PrintToChatAll($" {ChatColors.Green}Utility & Toggles: {ChatColors.Default}.savepos, .loadpos");
             Server.PrintToChatAll($" {ChatColors.Green}Sides & Others: {ChatColors.Default}.ct, .t, .spec, .fas, .god, .dryrun, .break, .exitprac");
+        }
+
+        private void ClearPracticeRespawnState()
+        {
+            practiceRespawnData.Clear();
+            practiceRespawnTokens.Clear();
+        }
+
+        private void InvalidatePracticeRespawn(CCSPlayerController? player)
+        {
+            if (player != null && player.UserId.HasValue)
+            {
+                practiceRespawnTokens.Remove(player.UserId.Value);
+            }
+        }
+
+        private void ApplyPracticeRespawn(CCSPlayerController? player, int userId, long token, int attempt = 0)
+        {
+            if (!isPractice || isDryRun) return;
+            if (player == null || !player.IsValid || !player.UserId.HasValue || player.UserId.Value != userId) return;
+            if (!practiceRespawnTokens.TryGetValue(userId, out long currentToken) || currentToken != token) return;
+            if (!practiceRespawnData.TryGetValue(userId, out var practiceSpawn)) return;
+            if (IsPlayerValid(player) && player.PawnIsAlive &&
+                PlayerTeleport.TeleportUpright(player, practiceSpawn.Position, practiceSpawn.Angle))
+            {
+                return;
+            }
+            // The pawn may not have finished spawning yet; retry briefly while this spawn is still current.
+            if (attempt < 3)
+            {
+                AddTimer(0.05f, () => ApplyPracticeRespawn(player, userId, token, attempt + 1), TimerFlags.STOP_ON_MAPCHANGE);
+            }
         }
 
         public void GetSpawns()
@@ -243,6 +277,7 @@ namespace MatchZy
                     // Adjusting the spawnNumber according to the array index.
                     spawnNumber -= 1;
                     if (spawnsData.ContainsKey(teamNum) && spawnsData[teamNum].Count <= spawnNumber) return;
+                    InvalidatePracticeRespawn(player);
                     player!.PlayerPawn.Value!.Teleport(spawnsData[teamNum][spawnNumber].PlayerPosition, spawnsData[teamNum][spawnNumber].PlayerAngle, new Vector(0, 0, 0));
                     // ReplyToUserCommand(player, $"Moved to spawn: {spawnNumber+1}/{spawnsData[teamNum].Count}");
                     ReplyToUserCommand(player, Localizer["matchzy.pm.movedtospawn", $"{spawnNumber + 1}/{spawnsData[teamNum].Count}"]);
@@ -842,6 +877,8 @@ namespace MatchZy
             KickBots();
             pracUsedBots = new Dictionary<int, Dictionary<string, object>>();
             noFlashList = new();
+            // Dry runs use randomized spawns; don't let a pending practice respawn override them.
+            practiceRespawnTokens.Clear();
 
             ExecUnpracCommands();
             ExecDryRunCFG();
@@ -1253,6 +1290,31 @@ namespace MatchZy
         public HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
         {
             var player = @event.Userid;
+
+            // Respawn human players at their personal .setspawn location while in practice mode.
+            // This runs before the pawn validation below so a retry is scheduled even if the pawn
+            // is not ready yet when the event fires. Dry runs keep their randomized spawns.
+            if (isPractice && !isDryRun && player != null && player.IsValid && !player.IsBot && !player.IsHLTV && player.UserId.HasValue)
+            {
+                int userId = player.UserId.Value;
+                if (practiceRespawnData.TryGetValue(userId, out var practiceSpawn))
+                {
+                    long token = ++practiceRespawnTokenCounter;
+                    practiceRespawnTokens[userId] = token;
+                    if (IsPlayerValid(player) && player.PawnIsAlive)
+                    {
+                        PlayerTeleport.TeleportUpright(player, practiceSpawn.Position, practiceSpawn.Angle);
+                    }
+                    // Re-apply after the spawn settles and the pawn is ready. The token makes sure
+                    // a newer spawn, explicit teleport, clear, disconnect or map change cancels it.
+                    AddTimer(0.1f, () => ApplyPracticeRespawn(player, userId, token), TimerFlags.STOP_ON_MAPCHANGE);
+                }
+                else
+                {
+                    practiceRespawnTokens.Remove(userId);
+                }
+            }
+
             if (!IsPlayerValid(player)) return HookResult.Continue;
 
             // disable noclip on spawn -- all no clipping functionality is handled by the plugin!
@@ -1307,20 +1369,6 @@ namespace MatchZy
                     Log($"Kicking bot {player.PlayerName} due to erroneous spawning");
                     // Bots claimed by a .bot in the meantime are kept; kicks are by user id.
                     AddTimer(2.5f, EnforcePracticeBots);
-                }
-            }
-
-            // Respawn human players at their personal .setspawn location while in practice mode.
-            if (isPractice && !player!.IsBot && player.UserId.HasValue && practiceRespawnData.TryGetValue(player.UserId.Value, out var practiceSpawn))
-            {
-                if (!PlayerTeleport.TeleportUpright(player, practiceSpawn.Position, practiceSpawn.Angle))
-                {
-                    int userId = player.UserId.Value;
-                    AddTimer(0.1f, () =>
-                    {
-                        if (!isPractice || !IsPlayerValid(player) || !practiceRespawnData.TryGetValue(userId, out var latestSpawn)) return;
-                        PlayerTeleport.TeleportUpright(player, latestSpawn.Position, latestSpawn.Angle);
-                    });
                 }
             }
 
@@ -1593,7 +1641,7 @@ namespace MatchZy
             noFlashList = new();
             lastGrenadesData = new();
             nadeSpecificLastGrenadeData = new();
-            practiceRespawnData.Clear();
+            ClearPracticeRespawnState();
         }
 
         public bool IsValidPositionForLastGrenade(CCSPlayerController player, int position)
@@ -1792,18 +1840,41 @@ namespace MatchZy
         {
             if (!isPractice || player == null || !player.IsValid || !player.UserId.HasValue) return;
 
-            if (!player.PawnIsAlive || player.PlayerPawn.Value == null || !player.PlayerPawn.Value.IsValid)
+            bool validTeam = player.TeamNum == (byte)CsTeam.Terrorist || player.TeamNum == (byte)CsTeam.CounterTerrorist;
+            if (!IsPlayerValid(player) || !player.PawnIsAlive || player.IsBot || player.IsHLTV || !validTeam)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
+                return;
+            }
+
+            var pawn = player.PlayerPawn.Value;
+            if (pawn == null)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
+                return;
+            }
+            if (pawn.MoveType == MoveType_t.MOVETYPE_NOCLIP)
+            {
+                PrintToPlayerChat(player, Localizer["matchzy.pm.spawnnoclip"]);
+                return;
+            }
+
+            var origin = pawn.AbsOrigin;
+            var eyeAngles = pawn.EyeAngles;
+            if (origin == null || eyeAngles == null ||
+                !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) || !float.IsFinite(origin.Z) ||
+                !float.IsFinite(eyeAngles.X) || !float.IsFinite(eyeAngles.Y) || !float.IsFinite(eyeAngles.Z))
             {
                 PrintToPlayerChat(player, Localizer["matchzy.pm.spawninvalid"]);
                 return;
             }
 
             int userId = player.UserId.Value;
-            var pawn = player.PlayerPawn.Value;
-            Vector position = new(pawn.AbsOrigin?.X, pawn.AbsOrigin?.Y, pawn.AbsOrigin?.Z);
-            QAngle angle = new(pawn.EyeAngles?.X, pawn.EyeAngles?.Y, pawn.EyeAngles?.Z);
+            Vector position = new(origin.X, origin.Y, origin.Z);
+            QAngle angle = new(eyeAngles.X, eyeAngles.Y, eyeAngles.Z);
 
             practiceRespawnData[userId] = new PlayerLocationData(position, angle);
+            practiceRespawnTokens.Remove(userId);
             Log($"[SetSpawn] Set practice respawn for UserID {userId}, Position: {position}, Angle: {angle}!");
             PrintToPlayerChat(player, Localizer["matchzy.pm.setspawn"]);
         }
@@ -1813,15 +1884,17 @@ namespace MatchZy
         [ConsoleCommand("css_removespawn", "Clears your personal respawn point for practice mode")]
         public void OnClearSpawnCommand(CCSPlayerController? player, CommandInfo? command)
         {
-            if (!isPractice || player == null || !player.UserId.HasValue) return;
+            if (!isPractice || player == null || !player.IsValid || !player.UserId.HasValue) return;
 
-            if (!practiceRespawnData.Remove(player.UserId.Value))
+            int userId = player.UserId.Value;
+            practiceRespawnTokens.Remove(userId);
+            if (!practiceRespawnData.Remove(userId))
             {
                 PrintToPlayerChat(player, Localizer["matchzy.pm.nosavedspawn"]);
                 return;
             }
 
-            Log($"[ClearSpawn] Cleared practice respawn for UserID {player.UserId.Value}!");
+            Log($"[ClearSpawn] Cleared practice respawn for UserID {userId}!");
             PrintToPlayerChat(player, Localizer["matchzy.pm.spawncleared"]);
         }
 
