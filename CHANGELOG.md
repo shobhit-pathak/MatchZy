@@ -1,5 +1,9 @@
 # MatchZy Changelog
 
+# Unreleased
+
+- Added `.setspawn` (alias `.spawnhere`) and `.clearspawn` (aliases `.clearspawnhere`, `.removespawn`) for practice mode. `.setspawn` saves your current position and view angles as a personal respawn point, so you respawn there after dying or being respawned in practice mode. It is per-player, lasts until cleared, `.exitprac` or a map change, and does not change the behavior of `.spawn` / `.ctspawn` / `.tspawn`, which still teleport to the requested spawn.
+
 # 0.9.3
 
 ### November 13, 2026

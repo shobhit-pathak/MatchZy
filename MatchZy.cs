@@ -252,7 +252,12 @@ namespace MatchZy
                 { ".besttspawn", OnBestTSpawnCommand },
                 { ".worsttspawn", OnWorstTSpawnCommand },
                 { ".savepos", OnSavePosCommand},
-                { ".loadpos", OnLoadPosCommand}
+                { ".loadpos", OnLoadPosCommand},
+                { ".setspawn", OnSetSpawnCommand },
+                { ".spawnhere", OnSetSpawnCommand },
+                { ".clearspawn", OnClearSpawnCommand },
+                { ".clearspawnhere", OnClearSpawnCommand },
+                { ".removespawn", OnClearSpawnCommand }
             };
 
             RegisterEventHandler<EventPlayerConnectFull>(EventPlayerConnectFullHandler);

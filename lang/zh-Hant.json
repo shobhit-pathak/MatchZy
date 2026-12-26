@@ -111,6 +111,10 @@
   "matchzy.pm.savepos": "位置已儲存",
   "matchzy.pm.loadpos": "位置已載入",
   "matchzy.pm.notsavedpos": "您尚未儲存位置！",
+  "matchzy.pm.setspawn": "Spawn point set. You will respawn here in practice mode. Use .clearspawn to reset.",
+  "matchzy.pm.spawncleared": "Spawn point cleared. You will respawn at your team's normal spawns.",
+  "matchzy.pm.spawninvalid": "You must be alive and on a team to set your spawn point.",
+  "matchzy.pm.nosavedspawn": "You have not set a spawn point in practice mode.",
   
   "matchzy.rs.minreadyplayers": "服務器至少需要 {green}{0}{default} 個已準備的玩家。",
   "matchzy.rs.forcereadiedby": "你的隊伍已被 {green}{0}{default} 強制設置為 已準備 ",

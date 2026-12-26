@@ -105,6 +105,7 @@ public partial class MatchZy
                 player.Clan = "";
             }
             noFlashList.Remove(userId);
+            practiceRespawnData.Remove(userId);
             practiceSwitchNoDeath.Remove(userId);
             if (playerTimers.TryGetValue(userId, out var practiceTimer))
             {
