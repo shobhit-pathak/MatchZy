@@ -715,7 +715,11 @@ namespace MatchZy
             else if (Server.IsMapValid(mapName))
             {
                 KickBots();
-                Server.ExecuteCommand($"changelevel \"{mapName}\"");
+                // IsMapValid ignores case, but changelevel crashes the server on "De_ancient": use the map file's spelling.
+                string installedName = Directory.EnumerateFiles(Path.Combine(Server.GameDirectory, "csgo", "maps"), "*.vpk")
+                    .Select(file => Path.GetFileNameWithoutExtension(file))
+                    .FirstOrDefault(name => name.Equals(mapName, StringComparison.OrdinalIgnoreCase)) ?? mapName;
+                Server.ExecuteCommand($"changelevel \"{installedName}\"");
             }
             else
             {
