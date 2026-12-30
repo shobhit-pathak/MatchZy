@@ -130,6 +130,8 @@ namespace MatchZy
         private bool IsPlayerAdmin(CCSPlayerController? player, string command = "", params string[] permissions)
         {
             if (everyoneIsAdmin.Value) return true; // Everyone is treated as admin if matchzy_everyone_is_admin is true.
+            // As in CSSharp, an entry in admin_overrides.json replaces the command's own permissions.
+            if (player != null && AdminManager.CommandIsOverriden(command)) return HasOverridePermission(player, command);
             string[] updatedPermissions = permissions.Concat(new[] { "@css/root" }).ToArray();
             RequiresPermissionsOr attr = new(updatedPermissions)
             {
@@ -144,6 +146,17 @@ namespace MatchZy
                 return MatchZySecurity.AdminFlagsGrant(flags, updatedPermissions);
             }
             return false;
+        }
+
+        private static bool HasOverridePermission(CCSPlayerController player, string command)
+        {
+            string[] flags = AdminManager.GetPermissionOverrides(command);
+            if (flags.Length == 0) return true; // No flags: everyone can use it, as in CSSharp.
+            BaseRequiresPermissions attr = AdminManager.GetCommandOverrideData(command)?.CheckType == "all"
+                ? new RequiresPermissions(flags)
+                : new RequiresPermissionsOr(flags);
+            attr.Command = command;
+            return attr.CanExecuteCommand(player);
         }
 
         private int GetRealPlayersCount()

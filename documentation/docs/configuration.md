@@ -52,6 +52,21 @@ There are two ways to create an admin for MatchZy; you can choose the most conve
 
     Note that `!rcon` gives full server console access, so only give admins without flags (or `matchzy_everyone_is_admin`) to people you trust with the server. An admin with flags needs `@css/rcon` or `@css/root` for it.
 
+### Changing who can use a command
+MatchZy follows CounterStrikeSharp's `csgo/addons/counterstrikesharp/configs/admin_overrides.json`, which replaces the flags a command needs. Empty `flags` let every player use it. For example, to let everyone change the map:
+
+```json
+{
+    "css_map": {
+        "flags": [],
+        "check_type": "any",
+        "enabled": true
+    }
+}
+```
+
+An override also applies to admins from MatchZy's `admins.json`; the flags it asks for must be set in CounterStrikeSharp's own admin config. Some commands share one entry: `css_endmatch` also covers `css_forceend`, `css_restore` covers `matchzy_loadbackup` and `matchzy_listbackups`, `css_prac` covers `css_dry`, and `css_team` covers `css_team1` and `css_team2`.
+
 ### Configuring MatchZy Settings (ConVars)
 Again, inside `csgo/cfg/MatchZy`, a file named `config.cfg` should be present. This file is executed whenever the plugin is loaded. If you make any changes in this file (or in `config_override.cfg`, see [Override CFGs](#override-cfgs)) and want to reload the config, simply execute `exec MatchZy/config.cfg; execifexists MatchZy/config_override.cfg` command on the server.
 
